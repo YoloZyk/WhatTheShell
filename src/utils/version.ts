@@ -1,4 +1,5 @@
 import updateNotifier from 'update-notifier';
+import { isSea } from 'node:sea';
 import chalk from 'chalk';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -44,7 +45,9 @@ export async function checkForUpdate(): Promise<void> {
  * non-inline `wts <subcmd>` invocation) where the notice can show safely.
  */
 export function notifyUpdate(): void {
-  if (process.argv.includes('--inline')) return;
+  // The npm notifier spawns a separate check.js using process.execPath.
+  // In a standalone executable this would relaunch wts itself.
+  if (isSea() || process.argv.includes('--inline')) return;
   // Fire and forget - don't await
   checkForUpdate();
 }

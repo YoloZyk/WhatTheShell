@@ -2,41 +2,127 @@ name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/**'
+      - 'package*.json'
+  workflow_dispatch:
 
-# softprops/action-gh-release@v2 needs contents:write to create the
-# GitHub Release for the pushed tag. Default GITHUB_TOKEN is read-only
-# since GitHub's 2023 permission tightening; declare here so the
-# workflow doesn't depend on the repo's "Workflow permissions" setting
-# (which defaults to read-only on fresh repos).
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  package:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      # Extract the README ## Changelog section for ${GITHUB_REF_NAME}
-      # (e.g. v0.4.2). Stops at the next "### v" heading. If no matching
-      # section exists, release body is left empty (with a warning).
-      - name: Extract changelog section for this tag
-        run: |
-          awk -v tag="${GITHUB_REF_NAME}" '
-            $0 ~ "^### " tag "($| )" { found=1; next }
-            found && /^### v/         { exit }
-            found                     { print }
-          ' README.md > release_body.md
-
-          if [ ! -s release_body.md ]; then
-            echo "::warning::No '### ${GITHUB_REF_NAME}' section found in README.md; release body will be empty."
-          fi
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/checkout@v6
         with:
-          body_path: release_body.md
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Validate version and extract release notes
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match $version"
+            exit 1
+          fi
+          awk -v tag="$version" '
+            $1 == "###" && $2 == tag { found=1; next }
+            found && /^###? / { exit }
+            found { print }
+          ' README.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::Missing changelog for $version"; exit 1; }
+      - run: npm ci
+      - run: npm run build
+      - name: Install and test the actual npm tarball
+        run: |
+          npm pack
+          npm install --prefix "$RUNNER_TEMP/consumer" --no-audit --no-fund ./whattheshell-*.tgz
+          node scripts/smoke.mjs "$RUNNER_TEMP/consumer/node_modules/whattheshell/dist/index.js"
+          "$RUNNER_TEMP/consumer/node_modules/.bin/wts" --version
+      - uses: actions/upload-artifact@v6
+        with:
+          name: npm-package
+          path: |
+            whattheshell-*.tgz
+            notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  binary:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: wts-windows-x64.exe
+            file: wts.exe
+          - os: ubuntu-latest
+            asset: wts-linux-x64
+            file: wts
+          - os: macos-26
+            asset: wts-macos-arm64
+            file: wts
+          - os: macos-26-intel
+            asset: wts-macos-x64
+            file: wts
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+      - run: npm ci
+      - run: npm run build:binary
+      - run: node scripts/smoke.mjs build/${{ matrix.file }}
+      - shell: bash
+        run: mv build/${{ matrix.file }} ${{ matrix.asset }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 7
+
+  github:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [package, binary]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          merge-multiple: true
+      - name: Publish tested executables and checksums
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum wts-* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file notes.md \
+            --title "$GITHUB_REF_NAME" wts-* SHA256SUMS
+
+  npm:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [package, binary]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: npm-package
+      - name: Publish tested tarball with npm trusted publishing
+        run: npm publish ./whattheshell-*.tgz --access public --provenance

@@ -13,7 +13,7 @@
   <img src="docs/demo-ctrlg.gif" width="400" />
 </p>
 
-**Current version:** `v0.4.1`. See the [Changelog](#changelog).
+**Current version:** `v0.4.2`. See the [Changelog](#changelog).
 
 ---
 
@@ -54,7 +54,9 @@
 
 ## Installation
 
-Requires Node.js ≥ 18.
+### npm
+
+Use Node.js 22.13+ on the 22.x line, or Node.js 24 or later.
 
 ```bash
 npm install -g whattheshell
@@ -64,6 +66,21 @@ wts init
 `wts init` is a one-minute wizard that walks you through provider choice, API-key setup (with a live connectivity test), and optional shell integration. If you skip it, the wizard auto-launches the first time you run `generate` / `explain` / `ask` without a configured key.
 
 Prefer manual configuration? See [Providers](#providers) and [Configuration](#configuration).
+
+### Standalone downloads
+
+Download the executable for your platform and `SHA256SUMS` from [GitHub Releases](https://github.com/YoloZyk/WhatTheShell/releases/latest). Each executable includes Node.js.
+
+| Platform | File |
+|----------|------|
+| Windows x64 | `wts-windows-x64.exe` |
+| Linux x64 (glibc) | `wts-linux-x64` |
+| macOS Apple silicon | `wts-macos-arm64` |
+| macOS Intel | `wts-macos-x64` |
+
+Check the SHA-256 digest against `SHA256SUMS`. Rename the file to `wts.exe` on Windows or `wts` on Unix. On Linux and macOS, run `chmod +x wts`. Put the file in a directory on your PATH, then run `wts --version` and `wts init`.
+
+These downloads have no publisher certificate or Apple notarization. Your OS may ask for approval. For clipboard support on Linux, install `xsel` (X11) or `wl-clipboard` (Wayland). To update, download the new executable.
 
 ---
 
@@ -354,6 +371,12 @@ Type to filter, arrow keys to navigate, Enter to replay a generate entry.
 ---
 
 ## Changelog
+
+### v0.4.2 — 2026-12-18
+
+- Restored standalone downloads for Windows x64, Linux x64 and macOS (Intel and Apple silicon) using esbuild and Node.js single executable applications. Each release includes SHA-256 checksums.
+- Added startup, shell integration, command generation and history tests for each executable and the installed npm package. Both publishing jobs wait for all platforms to pass.
+- Added npm trusted publishing from GitHub Actions. For npm installations use Node.js 22.13+ on the 22.x line, or Node.js 24 or later.
 
 ### v0.4.1 — 2026-05-03
 
